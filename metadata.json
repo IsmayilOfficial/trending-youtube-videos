@@ -1,0 +1,5 @@
+{
+  "name": "Trending YouTube Videos Explorer",
+  "description": "Interactive exploratory data analysis, correlation diagnostics, and Random Forest trending duration predictor for Canadian YouTube trending videos (2017-2018).",
+  "requestFramePermissions": []
+}
