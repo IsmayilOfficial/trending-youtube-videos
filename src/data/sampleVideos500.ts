@@ -212,6 +212,17 @@ function generateCurated500Videos(): VideoSampleRecord[] {
       daysTrending = Math.max(1, daysTrending - 1);
     }
 
+    // Category tendencies matching correlation.ipynb (Music +, Entertainment/News/Sports -)
+    if (ch.categoryId === 10 && daysTrending < 8 && rng() > 0.62) {
+      daysTrending = Math.min(8, daysTrending + 1);
+    } else if (
+      (ch.categoryId === 24 || ch.categoryId === 25 || ch.categoryId === 17) &&
+      daysTrending > 1 &&
+      rng() > 0.72
+    ) {
+      daysTrending = Math.max(1, daysTrending - 1);
+    }
+
     const ratingsDisabled = rng() < 0.008;
     const commentsDisabled = rng() < 0.015;
 

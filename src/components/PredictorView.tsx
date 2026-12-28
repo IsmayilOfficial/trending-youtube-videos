@@ -8,17 +8,19 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
-import { BookmarkPlus, Check, Trash2 } from 'lucide-react';
+import { BookmarkPlus, Check, Download, Printer, Trash2 } from 'lucide-react';
 import {
   AnalysisDatasetState,
   CA_CATEGORIES,
   VideoSampleRecord,
 } from '../data/youtubeAnalysisData';
 import {
+  ForestPredictionInput,
   predictWithForest,
   trainRandomForest,
 } from '../utils/randomForestEngine';
 import { DecisionTreeDiagram } from './DecisionTreeDiagram';
+import { SensitivityAndTitleLab } from './SensitivityAndTitleLab';
 
 export interface ScenarioDraft {
   label: string;
@@ -106,13 +108,21 @@ function loadSavedScenarios(): SavedScenario[] {
   }
 }
 
+function escapeCsvCell(val: string | number | boolean): string {
+  const s = String(val);
+  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
 export const PredictorView: React.FC<PredictorViewProps> = ({
   data,
   trainingRecords,
   importedScenario,
   onClearImportedScenario,
 }) => {
-  const [modelMode, setModelMode] = useState<'pruned' | 'full'>('pruned');
+  const [modelMode, setModelMode] = useState<'pruned' | 'full'>('full');
   const [views, setViews] = useState<number>(1_014_651);
   const [dayToTrending, setDayToTrending] = useState<number>(1);
   const [commentCount, setCommentCount] = useState<number>(13_030);
@@ -130,7 +140,6 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
       .map((s) => s.id)
   );
 
-  // Persist saved scenarios to localStorage
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(savedScenarios));
@@ -139,7 +148,6 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
     }
   }, [savedScenarios]);
 
-  // Apply video loaded from Explorer "Test in Predictor"
   useEffect(() => {
     if (!importedScenario) return;
     setViews(importedScenario.views);
@@ -153,7 +161,6 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
     onClearImportedScenario();
   }, [importedScenario, onClearImportedScenario]);
 
-  // Train real in-browser Random Forests (25 trees, depth 4)
   const prunedForest = useMemo(
     () => trainRandomForest(trainingRecords, 'pruned', 25, 4),
     [trainingRecords]
@@ -166,35 +173,30 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
   const activeForest = modelMode === 'pruned' ? prunedForest : fullForest;
 
   const dislikesRatio = likes + dislikes > 0 ? dislikes / (likes + dislikes) : 0;
+  const commentRatio = views + commentCount > 0 ? commentCount / (views + commentCount) : 0;
+  const likeRate = views > 0 ? likes / views : 0;
   const titleLength = title.trim().length;
   const isCapital = title
     .split(/\s+/)
     .some((w) => w.length > 0 && w === w.toUpperCase() && /[A-Z]/.test(w));
 
-  const prediction = useMemo(
-    () =>
-      predictWithForest(
-        activeForest,
-        {
-          views,
-          day_to_trending: dayToTrending,
-          comment_count: commentCount,
-          dislikes_ratio: dislikesRatio,
-          title_length: titleLength,
-          is_capital: isCapital ? 1 : 0,
-        },
-        selectedTreeIndex
-      ),
-    [
-      activeForest,
+  const currentInput: ForestPredictionInput = useMemo(
+    () => ({
       views,
-      dayToTrending,
-      commentCount,
-      dislikesRatio,
-      titleLength,
-      isCapital,
-      selectedTreeIndex,
-    ]
+      day_to_trending: dayToTrending,
+      comment_count: commentCount,
+      likes,
+      dislikes,
+      title_length: titleLength,
+      is_capital: isCapital ? 1 : 0,
+      categoryName,
+    }),
+    [views, dayToTrending, commentCount, likes, dislikes, titleLength, isCapital, categoryName]
+  );
+
+  const prediction = useMemo(
+    () => predictWithForest(activeForest, currentInput, selectedTreeIndex),
+    [activeForest, currentInput, selectedTreeIndex]
   );
 
   const assignableCategories = useMemo(
@@ -251,9 +253,11 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
           views: p.views,
           day_to_trending: p.dayToTrending,
           comment_count: p.commentCount,
-          dislikes_ratio: dr,
+          likes: p.likes,
+          dislikes: p.dislikes,
           title_length: tLen,
           is_capital: isCap ? 1 : 0,
+          categoryName: p.categoryName,
         },
         selectedTreeIndex
       );
@@ -300,7 +304,63 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
     [comparedScenarios]
   );
 
-  // Creator strategy coaching note
+  const handleExportCsv = () => {
+    const exportList = comparedScenarios.length > 0 ? comparedScenarios : savedScenarios;
+    if (exportList.length === 0) return;
+
+    const headers = [
+      'Scenario Name',
+      'Model Mode',
+      'Predicted Days Trending',
+      'Range Min',
+      'Range Max',
+      'Category',
+      'Title',
+      'Title Length',
+      'All Caps Word',
+      'Views',
+      'Days to Trending',
+      'Comment Count',
+      'Likes',
+      'Dislikes',
+      'Dislikes Ratio',
+      'Saved At',
+    ];
+    const rows = exportList.map((sc) =>
+      [
+        sc.label,
+        sc.modelMode,
+        sc.predictedDays,
+        sc.rangeMin,
+        sc.rangeMax,
+        sc.categoryName,
+        sc.title,
+        sc.titleLength,
+        sc.isCapital,
+        sc.views,
+        sc.dayToTrending,
+        sc.commentCount,
+        sc.likes,
+        sc.dislikes,
+        sc.dislikesRatio,
+        sc.savedAt,
+      ]
+        .map(escapeCsvCell)
+        .join(',')
+    );
+
+    const csvContent = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'yt_trending_scenarios_comparison.csv';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   const strategyTips = useMemo(() => {
     const tips: string[] = [];
     if (dayToTrending <= 2) {
@@ -313,24 +373,29 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
     } else {
       tips.push(`Title length (${titleLength} chars) is outside the typical 35–65 char median band.`);
     }
+    if (categoryName === 'Music') {
+      tips.push('Music videos exhibit the strongest positive category persistence in Canada.');
+    } else if (categoryName === 'Entertainment') {
+      tips.push('Entertainment has the highest volume (32.9%) but faster daily turnover.');
+    }
     if (isCapital) {
       tips.push('Title uses an ALL-CAPS word; dataset shows slightly lower persistence for all-caps titles.');
     }
     return tips;
-  }, [dayToTrending, titleLength, isCapital]);
+  }, [dayToTrending, titleLength, isCapital, categoryName]);
 
   return (
     <div className="space-y-8">
-      {/* Live Predictor + Ensemble Output */}
+      {/* Live Predictor + Ensemble Output & 25-Tree Vote Histogram */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-6">
+        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-6 print:hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
                 Creator Scenario Simulator
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Live inference across {activeForest.trees.length} CART regression trees trained in-browser on{' '}
+                Live inference across {activeForest.trees.length} CART regression trees trained on{' '}
                 {activeForest.trainingSamples.toLocaleString()} videos
               </p>
             </div>
@@ -355,12 +420,11 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Full (6 Features)
+                Full ({fullForest.features.length} Features)
               </button>
             </div>
           </div>
 
-          {/* Quick Presets */}
           <div className="mt-4">
             <div className="text-xs text-slate-500 mb-2">Load Benchmark Video Preset</div>
             <div className="flex flex-wrap gap-2">
@@ -377,24 +441,21 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
             </div>
           </div>
 
-          {/* Sliders & Inputs */}
           <div className="mt-6 space-y-5">
             <div>
               <div className="flex justify-between text-xs mb-1.5">
                 <label htmlFor="views-slider" className="font-medium text-slate-700">
                   Projected Views
                 </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    aria-label="Projected Views numeric input"
-                    type="number"
-                    min={1000}
-                    max={140000000}
-                    value={views}
-                    onChange={(e) => setViews(Math.max(1000, Number(e.target.value)))}
-                    className="w-28 px-2 py-0.5 text-right text-xs font-mono tabular-nums border border-slate-200 rounded bg-white text-slate-900"
-                  />
-                </div>
+                <input
+                  aria-label="Projected Views numeric input"
+                  type="number"
+                  min={1000}
+                  max={140000000}
+                  value={views}
+                  onChange={(e) => setViews(Math.max(1000, Number(e.target.value)))}
+                  className="w-28 px-2 py-0.5 text-right text-xs font-mono tabular-nums border border-slate-200 rounded bg-white text-slate-900"
+                />
               </div>
               <input
                 id="views-slider"
@@ -475,7 +536,7 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
 
               <div>
                 <label htmlFor="category-field" className="block text-xs font-medium text-slate-700 mb-1">
-                  Category
+                  Category (Encoded in Full RF)
                 </label>
                 <select
                   id="category-field"
@@ -493,7 +554,7 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
 
               <div>
                 <label htmlFor="likes-field" className="block text-xs font-medium text-slate-700 mb-1">
-                  Likes
+                  Likes (Like Rate {(likeRate * 100).toFixed(2)}%)
                 </label>
                 <input
                   id="likes-field"
@@ -507,7 +568,7 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
 
               <div>
                 <label htmlFor="dislikes-field" className="block text-xs font-medium text-slate-700 mb-1">
-                  Dislikes (Ratio {(dislikesRatio * 100).toFixed(2)}%)
+                  Dislikes (Dislikes Ratio {(dislikesRatio * 100).toFixed(2)}% · Comment Ratio {(commentRatio * 100).toFixed(2)}%)
                 </label>
                 <input
                   id="dislikes-field"
@@ -520,7 +581,6 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
               </div>
             </div>
 
-            {/* Save Scenario Bar */}
             <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center gap-2">
               <input
                 type="text"
@@ -541,12 +601,12 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
           </div>
         </div>
 
-        {/* Ensemble Result Card */}
+        {/* Ensemble Result + 25-Tree Vote Histogram */}
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-6 flex flex-col justify-between">
           <div>
             <div className="text-xs font-medium text-slate-500">
               Ensemble Prediction ({activeForest.trees.length} Trees ·{' '}
-              {modelMode === 'pruned' ? '3 Features' : '6 Features'})
+              {activeForest.features.length} Features)
             </div>
             <div className="mt-3 flex items-baseline gap-3">
               <span className="text-4xl font-bold text-slate-900 font-mono tabular-nums">
@@ -559,12 +619,46 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
               {prediction.rangeMax}d (σ = {prediction.treeStdDev.toFixed(2)})
             </div>
 
-            {/* Creator Strategy Guidance */}
+            {/* 25-Tree Vote Histogram */}
             <div className="mt-5 pt-4 border-t border-slate-200">
+              <div className="flex items-baseline justify-between mb-2">
+                <span className="text-xs font-medium text-slate-700">
+                  25-Tree Vote Distribution
+                </span>
+                <span className="text-[11px] font-mono text-slate-400">
+                  Votes per day bucket
+                </span>
+              </div>
+              <div className="h-28 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={prediction.voteDistribution}
+                    margin={{ top: 4, right: 4, left: -24, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                    <XAxis dataKey="bucket" tick={{ fontSize: 10, fill: '#475569' }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: '#94a3b8' }} />
+                    <Tooltip
+                      formatter={(value) => [`${value} trees`, 'Votes']}
+                      contentStyle={{
+                        backgroundColor: '#ffffff',
+                        borderColor: '#e2e8f0',
+                        borderRadius: '6px',
+                        fontSize: '11px',
+                      }}
+                    />
+                    <Bar dataKey="count" fill="#dc2626" radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* Creator Strategy Guidance */}
+            <div className="mt-4 pt-4 border-t border-slate-200">
               <div className="text-xs font-medium text-slate-700 mb-2">
                 Creator Strategy Signals
               </div>
-              <ul className="space-y-1.5 text-xs text-slate-600">
+              <ul className="space-y-1 text-xs text-slate-600">
                 {strategyTips.map((tip) => (
                   <li key={tip} className="leading-relaxed">
                     · {tip}
@@ -573,38 +667,10 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
               </ul>
             </div>
 
-            {/* Feature Sensitivity vs Median */}
-            <div className="mt-5 pt-4 border-t border-slate-200">
-              <div className="text-xs font-medium text-slate-700 mb-2.5">
-                Sensitivity vs. Median Video Baseline
-              </div>
-              <div className="space-y-2">
-                {prediction.contributions.map((c) => (
-                  <div key={c.feature} className="flex items-center justify-between text-xs">
-                    <div>
-                      <span className="font-medium text-slate-900">{c.label}</span>
-                      <span className="text-slate-500 ml-2 font-mono">{c.valueDisplay}</span>
-                    </div>
-                    <span
-                      className={`font-mono tabular-nums font-semibold ${
-                        c.deltaDays > 0
-                          ? 'text-emerald-700'
-                          : c.deltaDays < 0
-                          ? 'text-amber-700'
-                          : 'text-slate-500'
-                      }`}
-                    >
-                      {c.deltaDays > 0 ? `+${c.deltaDays.toFixed(2)}d` : `${c.deltaDays.toFixed(2)}d`}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
             {/* Path in Selected Tree */}
-            <div className="mt-5 pt-4 border-t border-slate-200">
-              <div className="text-xs font-medium text-slate-700 mb-2">
-                Path in Tree #{selectedTreeIndex + 1}
+            <div className="mt-4 pt-4 border-t border-slate-200">
+              <div className="text-xs font-medium text-slate-700 mb-1.5">
+                Active Path in Tree #{selectedTreeIndex + 1}
               </div>
               <ul className="space-y-1 text-[11px] font-mono text-slate-600">
                 {prediction.selectedTreePath.map((step) => (
@@ -618,7 +684,7 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
         </div>
       </section>
 
-      {/* Side-by-Side Saved Scenario Comparison */}
+      {/* Side-by-Side Saved Scenario Comparison + CSV & Print Export */}
       <section className="bg-white border border-slate-200 rounded-lg p-6">
         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
           <div>
@@ -626,18 +692,39 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
               Saved Scenarios &amp; Side-by-Side Comparison
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Saved in your browser · Select up to 4 scenarios to compare side-by-side
+              Saved in browser · Select up to 4 scenarios to compare or export
             </p>
           </div>
-          {savedScenarios.length === 0 && (
-            <button
-              type="button"
-              onClick={handleAddStarterScenarios}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md whitespace-nowrap shrink-0"
-            >
-              Load 3 Starter Scenarios
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            {savedScenarios.length === 0 ? (
+              <button
+                type="button"
+                onClick={handleAddStarterScenarios}
+                className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md whitespace-nowrap shrink-0"
+              >
+                Load 3 Starter Scenarios
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-md whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Export CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-md whitespace-nowrap shrink-0"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print Brief
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         {savedScenarios.length === 0 ? (
@@ -649,7 +736,6 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
           </div>
         ) : (
           <div className="mt-5 space-y-6">
-            {/* Side-by-Side Cards for Selected Scenarios */}
             {comparedScenarios.length > 0 && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <div className="lg:col-span-8 overflow-x-auto">
@@ -780,8 +866,7 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
               </div>
             )}
 
-            {/* Saved Scenario Management List */}
-            <div className="pt-4 border-t border-slate-200">
+            <div className="pt-4 border-t border-slate-200 print:hidden">
               <div className="text-xs font-medium text-slate-500 mb-2">
                 All Saved Scenarios ({savedScenarios.length})
               </div>
@@ -844,13 +929,26 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
         )}
       </section>
 
+      {/* Sensitivity Curves & Title A/B Testing Lab */}
+      <div className="print:hidden">
+        <SensitivityAndTitleLab
+          activeForest={activeForest}
+          fullForest={fullForest}
+          baseInput={currentInput}
+          currentTitle={title}
+          onApplyTitle={(newTitle) => setTitle(newTitle)}
+        />
+      </div>
+
       {/* Interactive Decision Tree Diagram */}
-      <DecisionTreeDiagram
-        trees={activeForest.trees}
-        selectedTreeIndex={selectedTreeIndex}
-        onSelectTreeIndex={setSelectedTreeIndex}
-        visitedNodeIds={prediction.selectedTreeVisitedIds}
-      />
+      <div className="print:hidden">
+        <DecisionTreeDiagram
+          trees={activeForest.trees}
+          selectedTreeIndex={selectedTreeIndex}
+          onSelectTreeIndex={setSelectedTreeIndex}
+          visitedNodeIds={prediction.selectedTreeVisitedIds}
+        />
+      </div>
 
       {/* Live In-Browser Evaluation vs Notebook Reference */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -914,7 +1012,7 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
           <div className="flex items-baseline justify-between mb-4">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                Live Impurity Feature Importance
+                Live Impurity Feature Importance ({activeForest.features.length} Features)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Computed directly from MSE variance reduction across {activeForest.trees.length} trees
@@ -922,10 +1020,10 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
             </div>
           </div>
 
-          <div className="h-56 w-full">
+          <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
-                data={activeForest.featureImportances.map((f) => ({
+                data={activeForest.featureImportances.slice(0, 8).map((f) => ({
                   ...f,
                   pct: Number((f.importance * 100).toFixed(1)),
                 }))}
@@ -942,7 +1040,7 @@ export const PredictorView: React.FC<PredictorViewProps> = ({
                 <YAxis
                   type="category"
                   dataKey="label"
-                  width={135}
+                  width={150}
                   tick={{ fontSize: 11, fill: '#334155' }}
                 />
                 <Tooltip

@@ -84,7 +84,7 @@ export function App() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-white border-r border-slate-200">
+      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-white border-r border-slate-200 print:hidden">
         <div className="px-6 py-5 border-b border-slate-200">
           <div className="text-base font-bold tracking-tight text-slate-900 font-display whitespace-nowrap">
             YT Trends Canada
@@ -130,7 +130,7 @@ export function App() {
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-40 md:hidden flex">
+        <div className="fixed inset-0 z-40 md:hidden flex print:hidden">
           <div
             className="fixed inset-0 bg-slate-900/40"
             onClick={() => setMobileMenuOpen(false)}
@@ -179,13 +179,13 @@ export function App() {
       )}
 
       {/* Main Content Shell */}
-      <div className="flex-1 md:pl-64 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
+      <div className="flex-1 md:pl-64 print:pl-0 flex flex-col min-w-0">
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4 print:static">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900 rounded-md"
+              className="md:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900 rounded-md print:hidden"
               aria-label="Open navigation"
             >
               <Menu className="w-5 h-5" />
@@ -201,7 +201,7 @@ export function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0 print:hidden">
             <input
               ref={fileInputRef}
               type="file"
