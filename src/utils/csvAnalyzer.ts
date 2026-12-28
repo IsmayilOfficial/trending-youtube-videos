@@ -299,7 +299,7 @@ export async function analyzeUploadedCsv(file: File): Promise<AnalysisDatasetSta
             cg.sumDays += daysTrending;
             cg.daysList.push(daysTrending);
 
-            if (records.length < 150) {
+            if (records.length < 1200) {
               records.push({
                 video_id: vid,
                 trending_date: tIso,

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   GitBranch,
@@ -10,30 +10,50 @@ import {
   X,
 } from 'lucide-react';
 import { AnalysisDatasetState, NOTEBOOK_BASELINE_DATA } from './data/youtubeAnalysisData';
+import { SAMPLE_VIDEOS_500 } from './data/sampleVideos500';
 import { analyzeUploadedCsv } from './utils/csvAnalyzer';
 import { OverviewView } from './components/OverviewView';
 import { DistributionsView } from './components/DistributionsView';
 import { CorrelationView } from './components/CorrelationView';
-import { PredictorView } from './components/PredictorView';
+import { PredictorView, ScenarioDraft } from './components/PredictorView';
 
-type TabKey = 'overview' | 'distributions' | 'correlation' | 'predictor';
+type TabKey = 'predictor' | 'overview' | 'distributions' | 'correlation';
 
 const NAV_ITEMS: Array<{ key: TabKey; label: string; icon: React.FC<{ className?: string }> }> = [
-  { key: 'overview', label: 'Overview & EDA', icon: LayoutDashboard },
+  { key: 'predictor', label: 'Predictor & Scenarios', icon: SlidersHorizontal },
+  { key: 'overview', label: 'Overview & Video Explorer', icon: LayoutDashboard },
   { key: 'distributions', label: 'Distributions & Features', icon: BarChart3 },
   { key: 'correlation', label: 'Correlation & VIF', icon: GitBranch },
-  { key: 'predictor', label: 'Random Forest Predictor', icon: SlidersHorizontal },
 ];
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const [activeTab, setActiveTab] = useState<TabKey>('predictor');
   const [dataset, setDataset] = useState<AnalysisDatasetState>(NOTEBOOK_BASELINE_DATA);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isParsingCsv, setIsParsingCsv] = useState(false);
   const [csvError, setCsvError] = useState<string | null>(null);
+  const [importedScenario, setImportedScenario] = useState<ScenarioDraft | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const activeNavLabel = NAV_ITEMS.find((n) => n.key === activeTab)?.label ?? 'Overview & EDA';
+  const activeNavLabel =
+    NAV_ITEMS.find((n) => n.key === activeTab)?.label ?? 'Predictor & Scenarios';
+
+  const trainingRecords = useMemo(() => {
+    if (dataset.isCustomCsv) {
+      return dataset.sampleRecords;
+    }
+    return SAMPLE_VIDEOS_500;
+  }, [dataset]);
+
+  const explorerRecords = useMemo(() => {
+    if (dataset.isCustomCsv) {
+      return dataset.sampleRecords;
+    }
+    const removedExamples = NOTEBOOK_BASELINE_DATA.sampleRecords.filter(
+      (r) => r.video_error_or_removed
+    );
+    return [...SAMPLE_VIDEOS_500, ...removedExamples];
+  }, [dataset]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -56,6 +76,11 @@ export function App() {
     setDataset(NOTEBOOK_BASELINE_DATA);
   };
 
+  const handleTestInPredictor = (draft: ScenarioDraft) => {
+    setImportedScenario(draft);
+    setActiveTab('predictor');
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex">
       {/* Desktop Sidebar */}
@@ -65,7 +90,7 @@ export function App() {
             YT Trends Canada
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            2017–2018 Exploratory &amp; RF Study
+            Creator Strategy &amp; Random Forest Lab
           </div>
         </div>
 
@@ -97,7 +122,8 @@ export function App() {
             {dataset.sourceLabel}
           </div>
           <div className="font-mono tabular-nums text-[11px] text-slate-400">
-            {dataset.cleanedRowCount.toLocaleString()} cleaned rows
+            {trainingRecords.length.toLocaleString()} live RF rows ·{' '}
+            {dataset.cleanedRowCount.toLocaleString()} stats
           </div>
         </div>
       </aside>
@@ -220,10 +246,23 @@ export function App() {
             </div>
           )}
 
-          {activeTab === 'overview' && <OverviewView data={dataset} />}
+          {activeTab === 'predictor' && (
+            <PredictorView
+              data={dataset}
+              trainingRecords={trainingRecords}
+              importedScenario={importedScenario}
+              onClearImportedScenario={() => setImportedScenario(null)}
+            />
+          )}
+          {activeTab === 'overview' && (
+            <OverviewView
+              data={dataset}
+              explorerRecords={explorerRecords}
+              onTestInPredictor={handleTestInPredictor}
+            />
+          )}
           {activeTab === 'distributions' && <DistributionsView data={dataset} />}
           {activeTab === 'correlation' && <CorrelationView data={dataset} />}
-          {activeTab === 'predictor' && <PredictorView data={dataset} />}
         </main>
       </div>
     </div>
